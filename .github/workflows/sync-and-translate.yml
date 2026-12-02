@@ -102,11 +102,11 @@ jobs:
         # again, through the Anthropic API, one at a time.
         #
         # .translation-sources.json maps each English file to the SHA-256 of
-        # the raw synced source its Japanese file was translated from. It is
-        # read from the open sync PR branch, else from the base branch. A
-        # Japanese file whose source hash is unchanged is reused; only the
-        # other files are translated. The manifest is rewritten for the files
-        # of this run and goes into the sync PR with them.
+        # the raw synced source its Japanese file was translated from. Hashes
+        # are looked up in the open sync PR branch's manifest, else the base
+        # branch's. A Japanese file whose source hash is unchanged is reused;
+        # only the other files are translated. The saved manifest is the base
+        # branch's plus the entries of this run, and goes into the sync PR.
         id: reuse
         if: steps.detect.outputs.has_changes == 'true'
         env:
@@ -132,7 +132,16 @@ jobs:
             echo "No manifest yet: every file is translated once."
           fi
           jq -e 'type == "object"' /tmp/manifest.json >/dev/null 2>&1 || echo '{}' > /tmp/manifest.json
-          cp /tmp/manifest.json /tmp/manifest.new.json
+          # The saved manifest starts from the base branch's and gets entries
+          # only for the files of this run. Starting from the sync branch's
+          # would keep the hash of a file that was changed and then changed
+          # back to the base text: its Japanese file returns to the base one,
+          # and a later sync of the changed text would reuse the wrong one.
+          if [ -f "${MANIFEST}" ] && jq -e 'type == "object"' "${MANIFEST}" >/dev/null 2>&1; then
+            cp "${MANIFEST}" /tmp/manifest.new.json
+          else
+            echo '{}' > /tmp/manifest.new.json
+          fi
           REUSED=0
           while IFS= read -r file; do
             [ -f "$file" ] || continue
