@@ -15,9 +15,19 @@ permissions:
   contents: write
   pull-requests: write
 
+# Every push to geolonia/geonicdb main dispatches this workflow. One run at a
+# time per base branch: a newer dispatch replaces a waiting one (the newest
+# sync covers it), and a running translation is never cut off halfway.
+concurrency:
+  group: sync-and-translate-${{ inputs.base_branch || 'main' }}
+  cancel-in-progress: false
+
 jobs:
   sync-and-translate:
     runs-on: ubuntu-latest
+    # A run that only translates what changed since the last sync takes a few
+    # minutes. The limit stops a stuck run from being billed for 6 hours.
+    timeout-minutes: 90
     steps:
       - name: Checkout geonicdb-docs
         uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
@@ -84,6 +94,76 @@ jobs:
           fi
           echo "yuuhitsu CLI is available"
 
+      - name: Reuse unchanged translations
+        # The detect step compares the synced English sources with the base
+        # branch, where they were rewritten after translation (quality fixes,
+        # SaaS rewrite), and translations collect on the sync PR branch until
+        # it is merged. So without this step every run translated every file
+        # again, through the Anthropic API, one at a time.
+        #
+        # .translation-sources.json maps each English file to the SHA-256 of
+        # the raw synced source its Japanese file was translated from. Hashes
+        # are looked up in the open sync PR branch's manifest, else the base
+        # branch's. A Japanese file whose source hash is unchanged is reused;
+        # only the other files are translated. The saved manifest is the base
+        # branch's plus the entries of this run, and goes into the sync PR.
+        id: reuse
+        if: steps.detect.outputs.has_changes == 'true'
+        env:
+          SYNC_BRANCH: docs/auto-sync-translate-${{ inputs.base_branch || 'main' }}
+          MANIFEST: .translation-sources.json
+        run: |
+          EN_FILES=$(grep '^docs/en/' /tmp/changed_files.txt || true)
+          : > /tmp/to_translate.txt
+          if [ -z "$EN_FILES" ]; then
+            echo "No docs/en/ files to translate"
+            exit 0
+          fi
+          SRC=""
+          if git fetch --quiet --depth=1 origin "refs/heads/${SYNC_BRANCH}:refs/remotes/origin/${SYNC_BRANCH}" 2>/dev/null; then
+            SRC="origin/${SYNC_BRANCH}"
+            git show "${SRC}:${MANIFEST}" > /tmp/manifest.json 2>/dev/null || echo '{}' > /tmp/manifest.json
+            echo "Reusing translations from ${SYNC_BRANCH}."
+          elif [ -f "${MANIFEST}" ]; then
+            cp "${MANIFEST}" /tmp/manifest.json
+            echo "No ${SYNC_BRANCH} branch; reusing translations from the base branch."
+          else
+            echo '{}' > /tmp/manifest.json
+            echo "No manifest yet: every file is translated once."
+          fi
+          jq -e 'type == "object"' /tmp/manifest.json >/dev/null 2>&1 || echo '{}' > /tmp/manifest.json
+          # The saved manifest starts from the base branch's and gets entries
+          # only for the files of this run. Starting from the sync branch's
+          # would keep the hash of a file that was changed and then changed
+          # back to the base text: its Japanese file returns to the base one,
+          # and a later sync of the changed text would reuse the wrong one.
+          if [ -f "${MANIFEST}" ] && jq -e 'type == "object"' "${MANIFEST}" >/dev/null 2>&1; then
+            cp "${MANIFEST}" /tmp/manifest.new.json
+          else
+            echo '{}' > /tmp/manifest.new.json
+          fi
+          REUSED=0
+          while IFS= read -r file; do
+            [ -f "$file" ] || continue
+            ja_file="docs/ja/${file#docs/en/}"
+            hash=$(sha256sum "$file" | cut -d' ' -f1)
+            known=$(jq -r --arg f "$file" '.[$f] // ""' /tmp/manifest.json)
+            if [ "$hash" = "$known" ] && {
+                 { [ -n "$SRC" ] && git cat-file -e "${SRC}:${ja_file}" 2>/dev/null; } ||
+                 { [ -z "$SRC" ] && [ -f "$ja_file" ]; }; }; then
+              if [ -n "$SRC" ]; then
+                mkdir -p "$(dirname "$ja_file")"
+                git show "${SRC}:${ja_file}" > "$ja_file"
+              fi
+              REUSED=$((REUSED + 1))
+            else
+              echo "$file" >> /tmp/to_translate.txt
+            fi
+            jq --arg f "$file" --arg h "$hash" '.[$f] = $h' /tmp/manifest.new.json > /tmp/manifest.tmp && mv /tmp/manifest.tmp /tmp/manifest.new.json
+          done <<< "$EN_FILES"
+          jq -S . /tmp/manifest.new.json > "${MANIFEST}"
+          echo "Reused ${REUSED} translation(s); $(grep -c . /tmp/to_translate.txt || true) file(s) to translate."
+
       - name: Translate English docs to Japanese (with P-A1/P-A2/P-A3 guards)
         if: steps.detect.outputs.has_changes == 'true'
         env:
@@ -95,7 +175,7 @@ jobs:
           #   P-A2: bullet sentinel protection (preserve list newlines)
           #   P-A3: table pipe protection (preserve table structure)
           #   P-A1: truncation + completeness validation after translation
-          EN_FILES=$(grep '^docs/en/' /tmp/changed_files.txt || true)
+          EN_FILES=$(cat /tmp/to_translate.txt)
           if [ -z "$EN_FILES" ]; then
             echo "No docs/en/ files to translate"
             exit 0

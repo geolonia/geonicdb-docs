@@ -45,8 +45,8 @@ pnpm test:e2e
 
 ### 翻訳ディレクトリ構成
 
-- `docs/ja/` — 日本語ドキュメント（一次ソース）
-- `docs/en/` — 英語ドキュメント（yuuhitsu による自動翻訳）
+- `docs/en/` — 英語ドキュメント（一次ソース。`geolonia/geonicdb` の `docs/` から同期）
+- `docs/ja/` — 日本語ドキュメント（yuuhitsu による自動翻訳）
 
 ## CI（GitHub Actions）
 
@@ -61,7 +61,8 @@ PR / mainへのpushで実行:
 
 `workflow_dispatch` または `repository_dispatch` で実行:
 1. `geolonia/geonicdb` の `docs/` を同期
-2. 変更された日本語ファイルを英語に翻訳（yuuhitsu）
+2. 変更された英語原文を日本語に翻訳（yuuhitsu）
+   - 翻訳の前に、同期した英語原文の SHA-256 を `.translation-sources.json` と照合し、原文が前回から変わっていないファイルは前回の翻訳（同期 PR のブランチ、なければベースブランチ）を再利用する。翻訳 API に送るのは原文が変わったファイルだけ
 3. ドキュメント品質修正
 4. PR 作成
 
