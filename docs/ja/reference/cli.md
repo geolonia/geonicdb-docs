@@ -37,19 +37,19 @@ outline: deep
   
   * [メール / パスワードログイン](#メール--パスワードログイン)
     
-  * [OAuth 2.0 Client Credentials](#oauth-20-client-credentials)
+  * [OAuth 2.0 クライアントクレデンシャル](#oauth-20-client-credentials)
     
   * [トークン自動更新](#トークン自動更新)
     
   * [ログアウト](#ログアウト)
     
-* [入力形式](#入力形式)
+* [入力フォーマット](#input-format)
   
-* [出力形式](#出力形式)
+* [出力フォーマット](#output-format)
   
 * [ドライラン](#ドライラン)
   
-* [更新通知](#更新通知)
+* [更新通知](#update-notifier)
   
 * [コマンドリファレンス](#コマンドリファレンス)
   
@@ -144,7 +144,7 @@ geonic entities get urn:ngsi-ld:Room:001
 
 ## グローバルオプション
 
-すべてのコマンドで使用可能です。優先順位ルールについては [Option Resolution Order](#option-resolution-order) を参照してください。
+すべてのコマンドで利用可能です。優先順位のルールについては [Option Resolution Order](#option-resolution-order) を参照してください。
 
 | Option                 | Description                                                                |
 | ---------------------- | -------------------------------------------------------------------------- |
@@ -187,7 +187,7 @@ CLI は設定を `~/.config/geonic/config.json` に保存します。`GEONIC_CON
 
 #### `geonic config set <key> <value>`
 
-設定値を保存します。機密値(`token`、`refreshToken`、`apiKey`、`clientId`、`clientSecret`)は出力でマスクされます。
+設定値を保存します。機密性の高い値(`token`、`refreshToken`、`apiKey`、`clientId`、`clientSecret`)は出力時にマスクされます。
 
 #### `geonic config get <key>`
 
@@ -207,7 +207,7 @@ CLI は設定を `~/.config/geonic/config.json` に保存します。`GEONIC_CON
 
 #### `geonic profile list`
 
-すべてのプロファイルを一覧表示します。アクティブなプロファイルは `*` でマークされます。
+すべてのプロファイルを一覧表示します。アクティブなプロファイルには `*` が付きます。
 
 #### `geonic profile use <name>`
 
@@ -223,7 +223,7 @@ CLI は設定を `~/.config/geonic/config.json` に保存します。`GEONIC_CON
 
 #### `geonic profile show [name]`
 
-プロファイル設定を表示します。デフォルトではアクティブなプロファイルが対象です。機密値はマスクされます。
+プロファイル設定を表示します。デフォルトではアクティブなプロファイルが対象です。機密性の高い値はマスクされます。
 
 ### 環境変数
 
@@ -239,7 +239,7 @@ CLI は設定を `~/.config/geonic/config.json` に保存します。`GEONIC_CON
 
 ### オプションの解決順序
 
-値は次の順序で解決されます(優先度の高い順):
+値は次の順序で解決されます(優先度が高い順):
 
 
 1. CLI フラグ(`--url`、`--token` など)
@@ -258,7 +258,7 @@ CLI は設定を `~/.config/geonic/config.json` に保存します。`GEONIC_CON
 geonic auth login
 ```
 
-ターミナルで実行する場合、CLI は対話的にメールとパスワードの入力を求めます。非対話環境では、`GDB_EMAIL` および `GDB_PASSWORD` 環境変数を設定してください。
+ターミナルで実行する場合、CLI はメールアドレスとパスワードを対話的に要求します。非対話環境では、`GDB_EMAIL` と `GDB_PASSWORD` 環境変数を設定してください。
 
 CLI は `POST /auth/login` を呼び出し、受信した `accessToken` と `refreshToken` を設定ファイルに保存します。
 
@@ -271,7 +271,7 @@ geonic auth login --client-credentials \
   --scope "read write"
 ```
 
-OAuth 2.0 Client Credentials フロー(`POST /oauth/token`)を使用します。Client ID とシークレットは `GDB_OAUTH_CLIENT_ID` および `GDB_OAUTH_CLIENT_SECRET` 環境変数でも設定できます。
+OAuth 2.0 Client Credentials フロー(`POST /oauth/token`)を使用します。Client ID とシークレットは、`GDB_OAUTH_CLIENT_ID` と `GDB_OAUTH_CLIENT_SECRET` 環境変数でも設定できます。
 
 | Option                     | Description                         |
 | -------------------------- | ----------------------------------- |
@@ -283,9 +283,9 @@ OAuth 2.0 Client Credentials フロー(`POST /oauth/token`)を使用します。
 
 ### トークン自動更新
 
-リクエストが 401 Unauthorized を返し、`refreshToken` が利用可能な場合、CLI は `POST /auth/refresh` 経由で自動的にトークンを更新し、リクエストを再試行します。
+リクエストが 401 Unauthorized を返し、`refreshToken` が利用可能な場合、CLI は `POST /auth/refresh` を介して自動的にトークンを更新し、リクエストを再試行します。
 
-`clientId` と `clientSecret` が設定に保存されている場合(例:`geonic me oauth-clients create --save` 経由)、CLI はトークンの有効期限が切れると Client Credentials フローを使用して自動的に再認証します。
+`clientId` と `clientSecret` が設定に保存されている場合(例:`geonic me oauth-clients create --save` を介して)、CLI はトークンの期限が切れたときに Client Credentials フローを使用して自動的に再認証します。
 
 ### ログアウト
 
@@ -293,7 +293,7 @@ OAuth 2.0 Client Credentials フロー(`POST /oauth/token`)を使用します。
 geonic auth logout
 ```
 
-保存されたトークンをクリアし、サーバーにベストエフォートのログアウト通知を送信します。
+保存されたトークンをクリアし、ベストエフォートでサーバーにログアウト通知を送信します。
 
 ***
 
@@ -325,7 +325,7 @@ geonic entities create @entity.json
 cat entity.json | geonic entities create
 ```
 
-後方互換性のため、明示的な `-` マーカーもサポートされています:
+明示的な `-` マーカーも後方互換性のためにサポートされています:
 
 ```bash
 cat entity.json | geonic entities create -
@@ -333,7 +333,7 @@ cat entity.json | geonic entities create -
 
 ### 対話モード
 
-CLI がターミナルに接続されており、JSON 引数が提供されていない場合、対話型の `json>` プロンプトが開きます。入力は括弧がバランスすると自動的に送信されます。
+CLI がターミナルに接続されていて JSON 引数が提供されていない場合、対話的な `json>` プロンプトが開きます。括弧のバランスが取れると、入力は自動的に送信されます。
 
 ***
 
@@ -364,7 +364,7 @@ curl \
   'http://localhost:3000/ngsi-ld/v1/entities?type=Sensor'
 ```
 
-ボディを含む POST など、すべての操作で動作します:
+ボディを含む POST を含むすべての操作で動作します:
 
 ```bash
 $ geonic entities create '{"id":"Room1","type":"Room"}' --dry-run
@@ -378,7 +378,7 @@ curl \
 
 ***
 
-## 更新通知
+## 更新通知機能
 
 CLI は 24 時間ごとに新しいバージョンをチェックし、更新が利用可能な場合に通知ボックスを表示します。このチェックは CI 環境および非 TTY 端末ではスキップされます。`NO_UPDATE_NOTIFIER=1` を設定することで無効化できます。
 
@@ -392,7 +392,7 @@ NGSI-LD コンテキストエンティティ (`/ngsi-ld/v1/entities`) を管理�
 
 #### `geonic entities list`
 
-オプションのフィルタを使用してエンティティを一覧表示します。
+オプションのフィルターを使用してエンティティをリストします。
 
 | Option                | Description                                                    |
 | --------------------- | -------------------------------------------------------------- |
@@ -495,7 +495,7 @@ geonic entities attrs update urn:ngsi-ld:Room:001 temperature '{"type": "Propert
 
 ### `entityOperations` (batch)
 
-エンティティのバッチ操作 (`/ngsi-ld/v1/entityOperations`)。エイリアス: `batch`。
+エンティティのバッチ操作(`/ngsi-ld/v1/entityOperations`)。エイリアス:`batch`。
 
 | Command                      | HTTP                            | Description                        |
 | ---------------------------- | ------------------------------- | ---------------------------------- |
@@ -518,7 +518,7 @@ cat entities.json | geonic batch upsert
 
 ### `subscriptions` (sub)
 
-コンテキストサブスクリプションを管理 (`/ngsi-ld/v1/subscriptions`)。エイリアス: `sub`。
+コンテキストサブスクリプションを管理します(`/ngsi-ld/v1/subscriptions`)。エイリアス:`sub`。
 
 | Command                         | Description           |
 | ------------------------------- | --------------------- |
@@ -528,7 +528,7 @@ cat entities.json | geonic batch upsert
 | `geonic sub update <id> [json]` | Update a subscription |
 | `geonic sub delete <id>`        | Delete a subscription |
 
-**`sub list` オプション**: `--limit <n>`, `--offset <n>`, `--count`
+**`sub list` オプション**:`--limit <n>`、`--offset <n>`、`--count`
 
 ```bash
 geonic sub create '{
@@ -545,23 +545,23 @@ geonic sub create '{
 
 ### `registrations` (reg)
 
-コンテキストソース登録を管理 (`/ngsi-ld/v1/csourceRegistrations`)。エイリアス: `reg`。
+コンテキストソース登録を管理します(`/ngsi-ld/v1/csourceRegistrations`)。エイリアス:`reg`。
 
-| Command                         | Description           |
-| ------------------------------- | --------------------- |
-| `geonic reg list`               | List registrations    |
-| `geonic reg get <id>`           | Get a registration    |
-| `geonic reg create [json]`      | Create a registration |
-| `geonic reg update <id> [json]` | Update a registration |
-| `geonic reg delete <id>`        | Delete a registration |
+| Command                         | Description                                                                                                                                                                                                                              |
+| ------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `geonic reg list`               | List registrations. **Breaking (#2304):** `GET /csourceRegistrations` now requires `type` / `attrs` / `q` / a geoquery; this command 400s until [geonicdb-cli#201](https://github.com/geolonia/geonicdb-cli/issues/201) adds those flags |
+| `geonic reg get <id>`           | Get a registration                                                                                                                                                                                                                       |
+| `geonic reg create [json]`      | Create a registration                                                                                                                                                                                                                    |
+| `geonic reg update <id> [json]` | Update a registration                                                                                                                                                                                                                    |
+| `geonic reg delete <id>`        | Delete a registration                                                                                                                                                                                                                    |
 
-**`reg list` オプション**: `--limit <n>`, `--offset <n>`, `--count`
+**`reg list` オプション**:`--limit <n>`、`--offset <n>`、`--count`
 
 ***
 
 ### `types`
 
-利用可能なエンティティタイプをクエリ (`/ngsi-ld/v1/types`)。
+利用可能なエンティティタイプを照会します(`/ngsi-ld/v1/types`)。
 
 | Command                       | Description                     |
 | ----------------------------- | ------------------------------- |
@@ -572,7 +572,7 @@ geonic sub create '{
 
 ### `temporal`
 
-時系列エンティティデータを管理します (`/ngsi-ld/v1/temporal`)。
+時系列(時系列)エンティティデータ(`/ngsi-ld/v1/temporal`)を管理します。
 
 #### `geonic temporal entities list`
 
@@ -618,7 +618,7 @@ geonic temporal entities get urn:ngsi-ld:Room:001 \
 
 #### `geonic temporal entityOperations query [json]`
 
-POST による時系列エンティティのクエリを集約サポート付きで実行します。
+集約サポートを備えた POST による時系列エンティティのクエリを実行します。
 
 | Option                     | Description                                          |
 | -------------------------- | ---------------------------------------------------- |
@@ -652,7 +652,7 @@ geonic temporal entityOperations query @query.json \
 
 ### `rules`
 
-ReactiveCore Rules を管理します。詳細は [ReactiveCore Rules](../features/reactivcore-rules.md) を参照してください。
+ReactiveCore Rules を管理します。詳細については [ReactiveCore Rules](../features/reactivcore-rules.md) を参照してください。
 
 | Command                           | Description       |
 | --------------------------------- | ----------------- |
@@ -695,7 +695,7 @@ DCAT-AP データカタログを閲覧します。
 
 ### `admin`
 
-管理操作。`tenant_admin` または `super_admin` ロールが必要です。詳細は [Authentication & Authorization Guide](./auth.md) を参照してください。
+管理操作。`tenant_admin` または `super_admin` ロールが必要です。詳細については [Authentication & Authorization Guide](./auth.md) を参照してください。
 
 #### `admin tenants`
 
@@ -724,7 +724,7 @@ DCAT-AP データカタログを閲覧します。
 
 #### `admin policies`
 
-XACML ポリシー管理。詳細は [XACML Policy-Based Authorization](./auth.md#xacml-policy-based-authorization) を参照してください。
+XACML ポリシー管理。詳細については [XACML Policy-Based Authorization](./auth.md#xacml-policy-based-authorization) を参照してください。
 
 | Command                                    | Description         |
 | ------------------------------------------ | ------------------- |
@@ -738,7 +738,7 @@ XACML ポリシー管理。詳細は [XACML Policy-Based Authorization](./auth.m
 
 #### `admin oauth-clients`
 
-OAuth 2.0 クライアント管理。詳細は [OAuth 2.0 M2M Authentication](./auth.md#oauth-20-m2m-authentication) を参照してください。
+OAuth 2.0 クライアント管理。詳細については [OAuth 2.0 M2M Authentication](./auth.md#oauth-20-m2m-authentication) を参照してください。
 
 | Command                                         | Description            |
 | ----------------------------------------------- | ---------------------- |
@@ -750,7 +750,7 @@ OAuth 2.0 クライアント管理。詳細は [OAuth 2.0 M2M Authentication](./
 
 #### `admin api-keys`
 
-API キー管理。`tenant_admin` または `super_admin` ロールが必要です。詳細は [API Key Authentication](./auth.md#api-key-authentication) を参照してください。
+API キー管理。`tenant_admin` または `super_admin` ロールが必要です。詳細については [API Key Authentication](./auth.md#api-key-authentication) を参照してください。
 
 | Command                                    | Description       |
 | ------------------------------------------ | ----------------- |
@@ -760,7 +760,7 @@ API キー管理。`tenant_admin` または `super_admin` ロールが必要で�
 | `geonic admin api-keys update <id> [json]` | Update an API key |
 | `geonic admin api-keys delete <id>`        | Delete an API key |
 
-**`admin api-keys list` オプション**: `--limit <n>`, `--offset <n>`, `--count`, `--tenant-id <id>` (super\_admin のみ)
+**`admin api-keys list` オプション**: `--limit <n>`、`--offset <n>`、`--count`、`--tenant-id <id>` (super\_admin のみ)
 
 ```bash
 # Create an API key with policy binding
@@ -779,21 +779,21 @@ geonic admin api-keys list --tenant-id my-tenant
 geonic admin api-keys update gdb_abc123 '{"name": "renamed-key", "isActive": false}'
 ```
 
-**スキーマの作成**:
+**スキーマ作成**:
 
-| Field            | Type      | Required           | Description                                                                                                                                                 |
-| ---------------- | --------- | ------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `name`           | string    | Yes                | Key name (1–100 chars)                                                                                                                                      |
-| `tenantId`       | string    | Yes (super\_admin) | Target tenant ID. Required for super\_admin. Optional for tenant\_admin (defaults to their own tenant)                                                      |
-| `allowedOrigins` | string\[] | Yes                | CORS origins (min 1, max 20). Use `["*"]` for all                                                                                                           |
-| `policyId`       | string    | No                 | Bind to an existing XACML policy (target bypassed). If omitted, authorization falls back to tenant policies, then role defaults (`api_key` default is Deny) |
-| `rateLimit`      | object    | No                 | `{ perMinute: number }` (1–1000, default: 60)                                                                                                               |
+| Field            | Type      | Required           | Description                                                                                                                                                                                      |
+| ---------------- | --------- | ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `name`           | string    | Yes                | Key name (1–100 chars)                                                                                                                                                                           |
+| `tenantId`       | string    | Yes (super\_admin) | Target tenant ID. Required for super\_admin. Optional for tenant\_admin (defaults to their own tenant)                                                                                           |
+| `allowedOrigins` | string\[] | Yes                | CORS origins (min 1, max 20). Use `["*"]` for all                                                                                                                                                |
+| `policyId`       | string    | No                 | Bind to an existing XACML policy (evaluated with its policy-level target and its rules). If omitted, authorization falls back to tenant policies, then role defaults (`api_key` default is Deny) |
+| `rateLimit`      | object    | No                 | `{ perMinute: number }` (1–1000, default: 60)                                                                                                                                                    |
 
-> **注意**: 平文の API キーは、作成レスポンスの `key` フィールドに一度だけ返されます。安全に保管してください。
+> **注**: 平文の API キーは、作成レスポンスの `key` フィールドに一度だけ返されます。安全に保管してください。
 
 #### `admin cadde`
 
-CADDE (Connector Architecture for Decentralized Data Exchange) 設定管理。
+CADDE (Connector Architecture for Decentralized Data Exchange) の設定管理。
 
 | Command                         | Description           |
 | ------------------------------- | --------------------- |
@@ -831,7 +831,7 @@ geonic me
 
 #### `me oauth-clients`
 
-自分の OAuth クライアント(`/me/oauth-clients`)を管理します。`admin oauth-clients` とは異なり、管理者権限は不要です — 認証された任意のユーザーが自分のクライアントを管理できます。
+自分の OAuth クライアント(`/me/oauth-clients`)を管理します。`admin oauth-clients` とは異なり、管理者権限は不要です — 認証されたユーザーは誰でも自分のクライアントを管理できます。
 
 | Command                                 | Description               |
 | --------------------------------------- | ------------------------- |
@@ -841,11 +841,11 @@ geonic me
 
 **`me oauth-clients create` オプション**:
 
-| Option                | Description                                                                                                                                                  |
-| --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `--name <name>`       | Client name                                                                                                                                                  |
-| `--policy <policyId>` | Bind to an existing XACML policy (target bypassed). If omitted, authorization falls back to tenant policies, then role defaults (`user` default is GET-only) |
-| `--save`              | Save credentials to config for automatic re-authentication                                                                                                   |
+| Option                | Description                                                                                                                                                                                           |
+| --------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `--name <name>`       | Client name                                                                                                                                                                                           |
+| `--policy <policyId>` | Bind to an existing XACML policy (evaluated with its policy-level target and its rules). If omitted, authorization falls back to tenant policies, then role defaults (`oauth_client` default is Deny) |
+| `--save`              | Save credentials to config for automatic re-authentication                                                                                                                                            |
 
 ```bash
 # Create an OAuth client with flags
@@ -858,11 +858,11 @@ geonic me oauth-clients create --name my-ci-bot --save
 geonic me oauth-clients create '{"name":"my-bot","policyId":"bot-access"}'
 ```
 
-`--save` を使用すると、CLI は即座に Client Credentials グラントを実行し、`clientId`、`clientSecret`、および結果として得られる `token` を設定に保存します。その後のトークンの有効期限切れは自動的に処理されます。
+`--save` を使用すると、CLI は即座に Client Credentials グラントを実行し、`clientId`、`clientSecret`、および結果として得られる `token` を設定に保存します。その後のトークンの期限切れは自動的に処理されます。
 
 #### `me api-keys`
 
-自分の API キー(`/me/api-keys`)を管理します。`admin api-keys` とは異なり、管理者権限は不要です — 認証された任意のユーザーが自分のキーを管理できます。ユーザーあたり 5 個のキーに制限されています。
+自分の API キー(`/me/api-keys`)を管理します。`admin api-keys` とは異なり、管理者権限は不要です — 認証されたユーザーは誰でも自分のキーを管理できます。テナントごとにユーザーあたり 5 つのキーに制限されています。
 
 | Command                              | Description          |
 | ------------------------------------ | -------------------- |
@@ -887,7 +887,7 @@ geonic me api-keys list
 geonic me api-keys delete gdb_abc123
 ```
 
-> **注意**: プレーンテキストの API キーは、作成レスポンスの `key` フィールドで一度だけ返されます。安全に保管してください。
+> **注**: 平文の API キーは、作成レスポンスの `key` フィールドで一度だけ返されます。安全に保管してください。
 
 ### `help`
 
@@ -922,7 +922,7 @@ eval "$(geonic cli completions zsh)"
 
 永続化するには `~/.zshrc` に追加してください。
 
-補完機能はサブコマンド名、オプションフラグ、および `--format` の値候補(`json`、`table`、`geojson`)をサポートしています。
+補完はサブコマンド名、オプションフラグ、および `--format` 値の候補(`json`、`table`、`geojson`)をサポートします。
 
 ***
 
