@@ -41,6 +41,8 @@ GeonicDB's **ReactiveCore Rules** is a reactive automation feature that automati
 
 > **SaaS users**: ReactiveCore Rules is enabled by default in GeonicDB SaaS. No additional configuration is required.
 
+> **SaaS users**: ReactiveCore Rules is enabled by default in GeonicDB SaaS. No additional configuration is required.
+
 Enable ReactiveCore Rules via environment variable (disabled by default).
 
 ```bash
