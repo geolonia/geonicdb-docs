@@ -1,0 +1,29 @@
+# Lefthook configuration
+# See: https://github.com/evilmartians/lefthook
+#
+# WHY Lefthook: Go製シングルバイナリで高速。並列実行対応。
+# Node.js 外のツール（Biome等）との相性が良い。
+# See: docs/decisions/0002-use-lefthook.md
+
+pre-commit:
+  # format が終わってから lint する
+  parallel: false
+  commands:
+    format:
+      priority: 1
+      glob: "*.{ts,js,json}"
+      run: npx biome format --write --no-errors-on-unmatched {staged_files}
+      stage_fixed: true
+    lint:
+      priority: 2
+      glob: "*.{ts,js}"
+      run: npx biome check --no-errors-on-unmatched {staged_files}
+
+pre-push:
+  commands:
+    typecheck:
+      run: npx tsc --noEmit
+    lint:
+      run: npx biome check .
+    test:
+      run: npx vitest run

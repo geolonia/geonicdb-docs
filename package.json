@@ -7,6 +7,11 @@
     "docs:dev": "vitepress dev docs",
     "docs:build": "vitepress build docs",
     "docs:preview": "vitepress preview docs",
+    "build": "vitepress build docs",
+    "typecheck": "tsc --noEmit",
+    "lint": "biome check .",
+    "lint:fix": "biome check --write .",
+    "format": "biome format --write .",
     "sync-docs": "tsx scripts/sync-geonicdb-docs.ts",
     "check-links": "tsx scripts/check-links.ts",
     "test": "vitest run",
@@ -21,13 +26,21 @@
   "author": "",
   "license": "MIT",
   "packageManager": "pnpm@10.29.2",
+  "pnpm": {
+    "onlyBuiltDependencies": [
+      "esbuild",
+      "lefthook"
+    ]
+  },
   "devDependencies": {
+    "@biomejs/biome": "2.4.6",
     "@geolonia/yuuhitsu": "^0.3.1",
     "@playwright/test": "^1.58.2",
     "@types/js-yaml": "^4.0.9",
     "@types/node": "^25.3.5",
     "fast-glob": "^3.3.3",
     "js-yaml": "^4.1.1",
+    "lefthook": "2.3.3",
     "mermaid": "^11.15.0",
     "tsx": "^4.21.0",
     "typescript": "^5.9.3",
