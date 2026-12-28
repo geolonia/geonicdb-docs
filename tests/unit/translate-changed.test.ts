@@ -5,6 +5,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, 
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import {
+  changelogHashKeyFor,
   createDeps,
   formatSummary,
   isIncomplete,
@@ -24,12 +25,17 @@ function fakeDeps(init: {
   files: Record<string, string>
   base?: Record<string, string>
   manifest?: Manifest
+  /** .changelog-hashes.json as the sync step left it, and in the base commit. */
+  changelogHashes?: Record<string, string>
+  baseChangelogHashes?: Record<string, string>
   /** Result and duration of each translation; default: success in 1 minute. */
   outcomes?: Record<string, { ok: boolean; reason?: string; minutes?: number; throws?: boolean }>
 }) {
   const files = new Map(Object.entries(init.files))
   const base = new Map(Object.entries(init.base ?? {}))
   let manifest: Manifest = { ...(init.manifest ?? {}) }
+  const changelogHashes: Record<string, string> = { ...(init.changelogHashes ?? {}) }
+  const baseChangelogHashes = init.baseChangelogHashes ?? {}
   let clock = 0
   const started: string[] = []
   const timeouts: number[] = []
@@ -55,6 +61,10 @@ function fakeDeps(init: {
       if (base.has(path)) files.set(path, base.get(path)!)
       else files.delete(path)
     },
+    restoreChangelogHash(key) {
+      if (key in baseChangelogHashes) changelogHashes[key] = baseChangelogHashes[key]
+      else delete changelogHashes[key]
+    },
     readManifest: () => ({ ...manifest }),
     writeManifest(next) {
       manifest = { ...next }
@@ -66,7 +76,7 @@ function fakeDeps(init: {
     },
     log: () => {},
   }
-  return { deps, files, started, timeouts, manifestWrites, manifest: () => manifest }
+  return { deps, files, started, timeouts, manifestWrites, changelogHashes, manifest: () => manifest }
 }
 
 const OPTIONS = { budgetMs: 40 * MIN, fileTimeoutMs: 30 * MIN }
@@ -82,6 +92,21 @@ describe('jaPathFor / parseFileList', () => {
 
   it('drops blank lines and duplicates', () => {
     expect(parseFileList('docs/en/a.md\n\n docs/en/b.md \ndocs/en/a.md\n')).toEqual(['docs/en/a.md', 'docs/en/b.md'])
+  })
+})
+
+describe('changelogHashKeyFor', () => {
+  it('gives the key that sync-geonicdb-docs.ts uses for a changelog page', () => {
+    expect(changelogHashKeyFor('docs/en/changelog/0.8.x.md')).toBe('0.8.x')
+    expect(changelogHashKeyFor('docs/en/changelog/unreleased.md')).toBe('unreleased')
+    expect(changelogHashKeyFor('docs/en/changelog/index.md')).toBe('_index')
+  })
+
+  it('gives nothing for a file that is not a changelog page', () => {
+    expect(changelogHashKeyFor('docs/en/features/a.md')).toBeUndefined()
+    expect(changelogHashKeyFor('docs/en/changelog.md')).toBeUndefined()
+    expect(changelogHashKeyFor('docs/en/changelog/sub/a.md')).toBeUndefined()
+    expect(changelogHashKeyFor('docs/ja/changelog/0.8.x.md')).toBeUndefined()
   })
 })
 
@@ -212,6 +237,52 @@ describe('runTranslations', () => {
     })
     await runTranslations(['docs/en/a.md'], OPTIONS, t.deps)
     expect(t.manifest()).toEqual({ 'docs/en/a.md': 'hash(A1)' })
+  })
+
+  it('puts the changelog hash of a failed or skipped changelog page back to the base value', async () => {
+    const t = fakeDeps({
+      files: {
+        'docs/en/changelog/0.8.x.md': 'ok',
+        'docs/en/changelog/0.7.x.md': 'failed',
+        'docs/en/changelog/0.9.x.md': 'new, failed',
+        'docs/en/changelog/index.md': 'skipped, the largest file',
+      },
+      base: { 'docs/en/changelog/0.7.x.md': 'F1', 'docs/en/changelog/index.md': 'I1' },
+      changelogHashes: { '0.9.x': 'n9', '0.8.x': 'n8', '0.7.x': 'n7', '0.6.x': 'o6', _index: 'ni' },
+      baseChangelogHashes: { '0.8.x': 'o8', '0.7.x': 'o7', '0.6.x': 'o6', _index: 'oi' },
+      outcomes: {
+        // Smallest first: 0.8.x, 0.7.x, then 0.9.x, which uses up the budget.
+        'docs/en/changelog/0.7.x.md': { ok: false, reason: 'exit code 1' },
+        'docs/en/changelog/0.9.x.md': { ok: false, reason: 'exit code 1', minutes: 40 },
+      },
+    })
+    const report = await runTranslations(
+      ['docs/en/changelog/0.8.x.md', 'docs/en/changelog/0.7.x.md', 'docs/en/changelog/0.9.x.md', 'docs/en/changelog/index.md'],
+      OPTIONS,
+      t.deps,
+    )
+
+    expect(report.translated).toEqual(['docs/en/changelog/0.8.x.md'])
+    expect(report.failed.map(entry => entry.file)).toEqual(['docs/en/changelog/0.7.x.md', 'docs/en/changelog/0.9.x.md'])
+    expect(report.skipped).toEqual(['docs/en/changelog/index.md'])
+    expect(t.changelogHashes).toEqual({
+      '0.8.x': 'n8', // translated: the new hash stays
+      '0.7.x': 'o7', // failed: back to the base value
+      '0.6.x': 'o6', // not part of this run
+      _index: 'oi',  // skipped: back to the base value
+      // 0.9.x: new and failed, so it has no entry, like its removed files
+    })
+  })
+
+  it('leaves the changelog hashes alone when a file outside docs/en/changelog/ fails', async () => {
+    const t = fakeDeps({
+      files: { 'docs/en/a.md': 'A' },
+      changelogHashes: { '0.8.x': 'n8', a: 'x' },
+      baseChangelogHashes: { '0.8.x': 'o8' },
+      outcomes: { 'docs/en/a.md': { ok: false, reason: 'exit code 1' } },
+    })
+    await runTranslations(['docs/en/a.md'], OPTIONS, t.deps)
+    expect(t.changelogHashes).toEqual({ '0.8.x': 'n8', a: 'x' })
   })
 
   it('removes its scratch files', async () => {
@@ -381,5 +452,75 @@ describe('createDeps (real files and git)', () => {
     const status = git('status', '--porcelain', '--untracked-files=all').toString().trimEnd().split('\n').sort()
     expect(status).toEqual([' M docs/en/ok.md', ' M docs/ja/ok.md', '?? .translation-sources.json'])
     expect(readdirSync(join(repo, 'docs/ja')).sort()).toEqual(['bad.md', 'ok.md'])
+  })
+
+  describe('.changelog-hashes.json', () => {
+    const commit = (message: string) => {
+      git('add', '.')
+      git('-c', 'user.name=test', '-c', 'user.email=test@example.com', '-c', 'commit.gpgsign=false', 'commit', '--quiet', '-m', message)
+    }
+    const failEverything = () => {
+      const deps = createDeps('.translation-sources.json', async () => ({ ok: false, reason: 'exit code 1' }))
+      deps.log = () => {}
+      return deps
+    }
+
+    it('puts the entries of failed changelog pages back, in place, and keeps the others', async () => {
+      git('checkout', '--quiet', '--', '.')
+      rmSync(join(repo, 'docs/en/new-bad.md'))
+      write('docs/en/changelog/0.8.x.md', 'v1\n')
+      write('docs/ja/changelog/0.8.x.md', 'v1 (ja)\n')
+      write('docs/en/changelog/index.md', 'index v1\n')
+      write('docs/ja/changelog/index.md', 'index v1 (ja)\n')
+      write('.changelog-hashes.json', JSON.stringify({ unreleased: 'u1', '0.8.x': 'old8', _index: 'oldindex' }, null, 2) + '\n')
+      commit('changelog')
+      // The sync step: two changed pages, one new page, and all the new hashes.
+      write('docs/en/changelog/0.8.x.md', 'v2\n')
+      write('docs/en/changelog/index.md', 'index v2\n')
+      write('docs/en/changelog/0.9.x.md', 'new\n')
+      write('docs/ja/changelog/0.9.x.md', 'seed\n')
+      write('.changelog-hashes.json', JSON.stringify({ unreleased: 'u2', '0.9.x': 'new9', '0.8.x': 'new8', _index: 'newindex' }, null, 2) + '\n')
+
+      const deps = createDeps('.translation-sources.json', async (enFile, outFile) => {
+        if (enFile.endsWith('index.md')) {
+          writeFileSync(outFile, 'index v2 (ja)\n')
+          return { ok: true }
+        }
+        return { ok: false, reason: 'exit code 1' }
+      })
+      deps.log = () => {}
+      await runTranslations(
+        ['docs/en/changelog/0.8.x.md', 'docs/en/changelog/0.9.x.md', 'docs/en/changelog/index.md'],
+        OPTIONS,
+        deps,
+      )
+
+      // unreleased was not in the list (reused or unchanged): its new hash stays.
+      expect(read('.changelog-hashes.json')).toBe(
+        JSON.stringify({ unreleased: 'u2', '0.8.x': 'old8', _index: 'newindex' }, null, 2) + '\n',
+      )
+      expect(read('docs/en/changelog/0.8.x.md')).toBe('v1\n')
+      expect(existsSync(join(repo, 'docs/en/changelog/0.9.x.md'))).toBe(false)
+      expect(existsSync(join(repo, 'docs/ja/changelog/0.9.x.md'))).toBe(false)
+      expect(read('docs/ja/changelog/index.md')).toBe('index v2 (ja)\n')
+    })
+
+    it('removes the entry when the base commit has no hash file', async () => {
+      write('docs/en/changelog/0.8.x.md', 'new\n')
+      write('.changelog-hashes.json', JSON.stringify({ '0.8.x': 'new8', _index: 'newindex' }, null, 2) + '\n')
+      await runTranslations(['docs/en/changelog/0.8.x.md'], OPTIONS, failEverything())
+      expect(JSON.parse(read('.changelog-hashes.json'))).toEqual({ _index: 'newindex' })
+    })
+
+    it('does not create the hash file, and leaves one that is not a JSON object as it is', async () => {
+      write('docs/en/changelog/0.8.x.md', 'new\n')
+      await runTranslations(['docs/en/changelog/0.8.x.md'], OPTIONS, failEverything())
+      expect(existsSync(join(repo, '.changelog-hashes.json'))).toBe(false)
+
+      write('docs/en/changelog/0.8.x.md', 'new\n')
+      write('.changelog-hashes.json', 'not json')
+      await runTranslations(['docs/en/changelog/0.8.x.md'], OPTIONS, failEverything())
+      expect(read('.changelog-hashes.json')).toBe('not json')
+    })
   })
 })

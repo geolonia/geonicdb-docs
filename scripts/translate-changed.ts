@@ -6,7 +6,7 @@
 // ---------------------------------------------------------------------------
 // Usage:
 //   npx tsx scripts/translate-changed.ts --list <file> --manifest <file> \
-//     --budget-minutes 40 --file-timeout-minutes 30 [--summary <file>]
+//     --budget-minutes 35 --file-timeout-minutes 30 [--summary <file>]
 //
 // For each English file (smallest first, so that most files are saved before a
 // large, slow one is started):
@@ -19,6 +19,13 @@
 // touched, and its English file is put back to the checked out (base branch)
 // state. The pull request then holds only pairs that belong together, and the
 // next run sees the English file as changed again and retries it.
+//
+// A file under docs/en/changelog/ needs one more step. sync-geonicdb-docs.ts
+// writes such a file only when the hash of its upstream section differs from
+// the one in .changelog-hashes.json, and it has already saved the new hash.
+// With that hash in the pull request, a run after the merge would leave the
+// English file alone and never retry it. So the entry of a failed or skipped
+// changelog file is put back to the base branch's value as well.
 //
 // The exit code is 0 also when files failed or were skipped, so that the later
 // workflow steps run and the pull request is created. `incomplete=true` in
@@ -54,6 +61,11 @@ export interface Deps {
   install(outFile: string, jaFile: string): void
   /** Put a path back to the checked out commit; remove it if it is not tracked. */
   restoreToBase(path: string): void
+  /**
+   * Put one entry of .changelog-hashes.json back to its value in the checked
+   * out commit; remove the entry if that commit has none.
+   */
+  restoreChangelogHash(key: string): void
   readManifest(): Manifest
   writeManifest(manifest: Manifest): void
   /** A new, empty scratch directory outside the repository. */
@@ -78,6 +90,17 @@ export function jaPathFor(enFile: string): string {
     throw new Error(`Not a docs/en/ file: ${enFile}`)
   }
   return `docs/ja/${enFile.slice('docs/en/'.length)}`
+}
+
+/**
+ * The key that sync-geonicdb-docs.ts uses in .changelog-hashes.json for a
+ * changelog page: the file name without `.md`, and `_index` for index.md.
+ * `undefined` for every other file.
+ */
+export function changelogHashKeyFor(enFile: string): string | undefined {
+  const match = /^docs\/en\/changelog\/([^/]+)\.md$/.exec(enFile)
+  if (!match) return undefined
+  return match[1] === 'index' ? '_index' : match[1]
 }
 
 /** One path per line; blank lines and duplicates are dropped. */
@@ -145,6 +168,10 @@ export async function runTranslations(files: string[], options: Options, deps: D
     }
     deps.restoreToBase(jaPathFor(file))
     deps.restoreToBase(file)
+    // Without this the next sync finds the new hash, takes the changelog page
+    // as up to date and does not write it again: it would never be retried.
+    const changelogKey = changelogHashKeyFor(file)
+    if (changelogKey !== undefined) deps.restoreChangelogHash(changelogKey)
   }
   if (manifestChanged) deps.writeManifest(manifest)
 
@@ -236,9 +263,21 @@ function translateWithProtectedScript(enFile: string, outFile: string, timeoutMs
   )
 }
 
+/** A JSON object of strings, or `undefined` if the text is anything else. */
+function parseHashes(text: string): Record<string, string> | undefined {
+  try {
+    const parsed: unknown = JSON.parse(text)
+    if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) return undefined
+    return parsed as Record<string, string>
+  } catch {
+    return undefined
+  }
+}
+
 export function createDeps(
   manifestPath: string,
   translate: Deps['translate'] = translateWithProtectedScript,
+  changelogHashesPath = '.changelog-hashes.json',
 ): Deps {
   return {
     now: () => Date.now(),
@@ -269,6 +308,29 @@ export function createDeps(
       } else {
         rmSync(path, { force: true })
       }
+    },
+    restoreChangelogHash(key) {
+      if (!existsSync(changelogHashesPath)) return
+      const hashes = parseHashes(readFileSync(changelogHashesPath, 'utf-8'))
+      // sync-geonicdb-docs.ts reads an unreadable file as "no hashes" and
+      // writes every page again, so there is nothing to put back.
+      if (hashes === undefined) return
+      let base: Record<string, string> = {}
+      try {
+        const text = execFileSync('git', ['show', `HEAD:${changelogHashesPath}`], {
+          encoding: 'utf-8',
+          stdio: ['ignore', 'pipe', 'ignore'],
+        })
+        base = parseHashes(text) ?? {}
+      } catch {
+        // Not in the checked out commit: no entry to go back to.
+      }
+      const baseHash = Object.hasOwn(base, key) ? base[key] : undefined
+      if (hashes[key] === baseHash) return
+      // Assigning to an existing key keeps its place, so only this line changes.
+      if (baseHash === undefined) delete hashes[key]
+      else hashes[key] = baseHash
+      writeFileAtomic(changelogHashesPath, JSON.stringify(hashes, null, 2) + '\n')
     },
     readManifest() {
       if (!existsSync(manifestPath)) return {}

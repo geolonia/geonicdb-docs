@@ -178,16 +178,18 @@ jobs:
         #   P-A3: table pipe protection (preserve table structure)
         #   P-A1: truncation + completeness validation after translation
         #
-        # Time: no file is started after 40 minutes, and a file that runs for
+        # Time: no file is started after 35 minutes, and a file that runs for
         # 30 minutes is stopped and counted as failed (the slowest one seen
-        # took 25). So this step ends within 70 minutes. The steps after it
-        # take about 8 minutes, which leaves about 10 of the job's 90.
+        # took 25). So this step ends within 65 minutes. The steps after it
+        # take about 8 minutes, which leaves about 15 of the job's 90.
         #
         # A failed or skipped file does not fail this step: the files that
         # were finished go into the pull request first, and the last step of
         # the job then fails the run. Such a file gets no manifest entry and
         # its English file is put back to the base branch's, so the next run
-        # detects it as changed again and retries it.
+        # detects it as changed again and retries it. For a changelog page
+        # the entry in .changelog-hashes.json is put back too: sync-docs
+        # writes such a page only when that hash differs.
         id: translate
         if: steps.detect.outputs.has_changes == 'true'
         env:
@@ -199,7 +201,7 @@ jobs:
           npx tsx scripts/translate-changed.ts \
             --list /tmp/to_translate.txt \
             --manifest .translation-sources.json \
-            --budget-minutes 40 \
+            --budget-minutes 35 \
             --file-timeout-minutes 30 \
             --summary /tmp/translate-summary.md
 
