@@ -13,7 +13,7 @@
 ## Commands
 
 ```bash
-pnpm install          # Install dependencies
+pnpm install          # Install dependencies and the Lefthook Git hooks (lefthook.yml)
 pnpm docs:dev         # VitePress dev server with hot reload
 pnpm docs:build       # Build the site → docs/.vitepress/dist/ (alias: pnpm build)
 pnpm run typecheck    # Type check scripts/ without emit
@@ -31,7 +31,7 @@ docs/en/         # English docs, synced from the docs/ directory of geolonia/geo
 docs/ja/         # Japanese docs, machine-translated from docs/en/ by yuuhitsu
 docs/.vitepress/ # VitePress config and theme
 scripts/         # Sync, translation and doc-quality scripts (TypeScript, run with tsx)
-scripts/hooks/   # Agent guardrail hooks
+scripts/hooks/   # Agent guardrail hooks (tests: tests/unit/guard-hook.test.ts)
 tests/unit/      # Vitest
 tests/e2e/       # Playwright
 glossary.yaml    # Terminology that translations must follow

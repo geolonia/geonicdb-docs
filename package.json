@@ -26,6 +26,12 @@
   "author": "",
   "license": "MIT",
   "packageManager": "pnpm@10.29.2",
+  "pnpm": {
+    "onlyBuiltDependencies": [
+      "esbuild",
+      "lefthook"
+    ]
+  },
   "devDependencies": {
     "@biomejs/biome": "2.4.6",
     "@geolonia/yuuhitsu": "^0.3.1",

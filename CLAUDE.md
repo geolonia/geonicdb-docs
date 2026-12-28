@@ -84,10 +84,16 @@ PR / mainへのpushで実行:
 
 ### Hooks
 
-- `scripts/hooks/guard.sh` — Claude Code PreToolUse hook. Blocks destructive commands (`rm -rf` on critical paths, `git push --force`, `git reset --hard`, `git clean -f`, pipe-to-shell, etc.), blocks direct commits and pushes on `main`, and runs `typecheck` and `lint` before `git push`.
-- `scripts/hooks/post-tool-format.sh` — Claude Code PostToolUse hook. Formats and lints an edited TypeScript/JavaScript file with Biome.
+- `scripts/hooks/guard.sh` — Claude Code PreToolUse hook. It passes the hook input to `scripts/hooks/guard.mjs` (Node.js, no `jq` or GNU `grep` needed), which tokenizes the command like a shell and checks each command on its own. It blocks:
+  - destructive commands: recursive `rm` on critical paths, `git push --force` / `-f` / `+refspec`, `git reset --hard`, `git clean -f`, `pkill` / `killall` / `mkfs` / `fdisk` when they are executed, pipe-to-shell, etc.
+  - commits and pushes on `main` / `master`, and pushes whose destination is `main` (`git push origin HEAD:main`). It follows `cd`, `git -C` and branch switches inside the same command, in order.
+  - a commit or push it cannot analyze safely (a directory or refspec built from a variable, `cd` to a directory that does not exist yet, a switch that may have failed). Run the `cd`, the branch switch and the commit/push as separate, plain commands; join a switch and a commit with `&&`, not `;`.
+  - `git push` when `typecheck` or `lint` fails.
+- `scripts/hooks/post-tool-format.sh` — Claude Code PostToolUse hook. Formats and lints an edited TypeScript/JavaScript file with Biome. It reads the file path from the hook input (`tool_input.file_path`), skips files that `biome.json` ignores, and returns lint errors to Claude (stderr, exit code 2).
 
-Both are registered in `.claude/settings.json`. That file is not committed yet (`.claude/` is in `.gitignore`), so the hooks only run once it is added.
+Both are registered in `.claude/settings.json`, which is committed (it was force-added: `.claude/` is in `.gitignore`), so the hooks run in every Claude Code session in this repository. Their tests are in `tests/unit/guard-hook.test.ts`; add a case there when you change a rule.
+
+Git hooks are separate: `lefthook.yml` formats and lints staged files on commit, and runs typecheck, lint and unit tests on push. `pnpm install` installs them.
 
 ### Workflow
 

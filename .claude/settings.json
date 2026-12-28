@@ -6,7 +6,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "bash scripts/hooks/guard.sh"
+            "command": "bash \"$CLAUDE_PROJECT_DIR/scripts/hooks/guard.sh\""
           }
         ]
       },
@@ -15,7 +15,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "bash scripts/hooks/guard.sh"
+            "command": "bash \"$CLAUDE_PROJECT_DIR/scripts/hooks/guard.sh\""
           }
         ]
       }
@@ -26,7 +26,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "bash scripts/hooks/post-tool-format.sh \"$FILE_PATH\""
+            "command": "bash \"$CLAUDE_PROJECT_DIR/scripts/hooks/post-tool-format.sh\""
           }
         ]
       }
