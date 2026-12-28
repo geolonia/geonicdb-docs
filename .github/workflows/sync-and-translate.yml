@@ -27,6 +27,8 @@ jobs:
     runs-on: ubuntu-latest
     # A run that only translates what changed since the last sync takes a few
     # minutes. The limit stops a stuck run from being billed for 6 hours.
+    # The translate step keeps its own, shorter time budget (see there), so
+    # that a long run ends with a pull request instead of being cut off here.
     timeout-minutes: 90
     steps:
       - name: Checkout geonicdb-docs
@@ -107,6 +109,9 @@ jobs:
         # branch's. A Japanese file whose source hash is unchanged is reused;
         # only the other files are translated. The saved manifest is the base
         # branch's plus the entries of this run, and goes into the sync PR.
+        # This step adds the entries of the reused files only; the translate
+        # step adds one for each file it finishes. A file that was not
+        # translated must not get one, or the next run would not retry it.
         id: reuse
         if: steps.detect.outputs.has_changes == 'true'
         env:
@@ -156,53 +161,47 @@ jobs:
                 git show "${SRC}:${ja_file}" > "$ja_file"
               fi
               REUSED=$((REUSED + 1))
+              jq --arg f "$file" --arg h "$hash" '.[$f] = $h' /tmp/manifest.new.json > /tmp/manifest.tmp && mv /tmp/manifest.tmp /tmp/manifest.new.json
             else
               echo "$file" >> /tmp/to_translate.txt
             fi
-            jq --arg f "$file" --arg h "$hash" '.[$f] = $h' /tmp/manifest.new.json > /tmp/manifest.tmp && mv /tmp/manifest.tmp /tmp/manifest.new.json
           done <<< "$EN_FILES"
           jq -S . /tmp/manifest.new.json > "${MANIFEST}"
           echo "Reused ${REUSED} translation(s); $(grep -c . /tmp/to_translate.txt || true) file(s) to translate."
+          echo "reused=${REUSED}" >> "$GITHUB_OUTPUT"
 
       - name: Translate English docs to Japanese (with P-A1/P-A2/P-A3 guards)
+        # sync-docs copies English source docs into docs/en/.
+        # translate-changed.ts runs translate-protected.ts for each file,
+        # smallest first. translate-protected.ts wraps yuuhitsu with:
+        #   P-A2: bullet sentinel protection (preserve list newlines)
+        #   P-A3: table pipe protection (preserve table structure)
+        #   P-A1: truncation + completeness validation after translation
+        #
+        # Time: no file is started after 40 minutes, and a file that runs for
+        # 30 minutes is stopped and counted as failed (the slowest one seen
+        # took 25). So this step ends within 70 minutes. The steps after it
+        # take about 8 minutes, which leaves about 10 of the job's 90.
+        #
+        # A failed or skipped file does not fail this step: the files that
+        # were finished go into the pull request first, and the last step of
+        # the job then fails the run. Such a file gets no manifest entry and
+        # its English file is put back to the base branch's, so the next run
+        # detects it as changed again and retries it.
+        id: translate
         if: steps.detect.outputs.has_changes == 'true'
         env:
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
           NODE_OPTIONS: "--stack-trace-limit=100"
         run: |
-          # sync-docs copies English source docs into docs/en/.
-          # translate-protected.ts wraps yuuhitsu with:
-          #   P-A2: bullet sentinel protection (preserve list newlines)
-          #   P-A3: table pipe protection (preserve table structure)
-          #   P-A1: truncation + completeness validation after translation
-          EN_FILES=$(cat /tmp/to_translate.txt)
-          if [ -z "$EN_FILES" ]; then
-            echo "No docs/en/ files to translate"
-            exit 0
-          fi
-          TOTAL=$(echo "$EN_FILES" | wc -l)
-          FAILED=0
           echo "Node.js: $(node --version)"
           echo "yuuhitsu version: $(npx yuuhitsu --version 2>/dev/null || echo 'unknown')"
-
-          echo "Translating $TOTAL files to Japanese (with pipeline guards)..."
-          while IFS= read -r file; do
-            if [ -f "$file" ]; then
-              ja_file="${file/docs\/en\//docs\/ja\/}"
-              echo "Translating (protected): $file -> $ja_file"
-              mkdir -p "$(dirname "$ja_file")"
-              if ! npx tsx scripts/translate-protected.ts \
-                  --input "$file" --lang ja --output "$ja_file"; then
-                echo "::error::Failed to translate $file to Japanese"
-                FAILED=$((FAILED + 1))
-              fi
-            fi
-          done <<< "$EN_FILES"
-          if [ "$FAILED" -gt 0 ]; then
-            echo "::error::$FAILED/$TOTAL translations failed"
-            exit 1
-          fi
-          echo "All $TOTAL files translated to Japanese successfully"
+          npx tsx scripts/translate-changed.ts \
+            --list /tmp/to_translate.txt \
+            --manifest .translation-sources.json \
+            --budget-minutes 40 \
+            --file-timeout-minutes 30 \
+            --summary /tmp/translate-summary.md
 
       - name: Post-translation quality fixes (docs/ja/ and docs/en/)
         if: steps.detect.outputs.has_changes == 'true'
@@ -304,6 +303,35 @@ jobs:
           path: docs/ja/
           retention-days: 7
 
+      - name: Write pull request body
+        if: steps.detect.outputs.has_changes == 'true'
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          GEONICDB_SHA: ${{ github.event.client_payload.sha || 'N/A (manual dispatch)' }}
+          BASE_BRANCH: ${{ inputs.base_branch || 'main' }}
+          FILE_LIST: ${{ steps.detect.outputs.file_list }}
+          REUSED: ${{ steps.reuse.outputs.reused || '0' }}
+        run: |
+          {
+            echo "## Automated Sync & Translation"
+            echo
+            echo "**Trigger**: ${EVENT_NAME}"
+            echo "**GeonicDB SHA**: ${GEONICDB_SHA}"
+            echo "**Base branch**: ${BASE_BRANCH}"
+            echo
+            cat /tmp/translate-summary.md
+            echo
+            echo "Reused from an earlier run (English source unchanged): ${REUSED}"
+            echo
+            echo "### Files changed by the sync"
+            echo "${FILE_LIST}"
+            echo
+            echo "### Process"
+            echo "1. Synced English source docs from geolonia/geonicdb → docs/en/"
+            echo "2. Translated English docs to Japanese via yuuhitsu → docs/ja/"
+            echo "3. Build verification passed"
+          } > /tmp/pr-body.md
+
       - name: Create Pull Request
         if: steps.detect.outputs.has_changes == 'true'
         uses: peter-evans/create-pull-request@22a9089034f40e5a961c8808d113e2c98fb63676 # v7
@@ -311,20 +339,14 @@ jobs:
           token: ${{ secrets.DOCS_WRITE_PAT }}
           commit-message: "docs: sync and translate from geonicdb/docs (${{ github.event.client_payload.sha || 'manual' }})"
           title: "docs: sync and translate from geonicdb/docs"
-          body: |
-            ## Automated Sync & Translation
-
-            **Trigger**: ${{ github.event_name }}
-            **GeonicDB SHA**: ${{ github.event.client_payload.sha || 'N/A (manual dispatch)' }}
-            **Base branch**: ${{ inputs.base_branch || 'main' }}
-
-            ### Changed files
-            ${{ steps.detect.outputs.file_list }}
-
-            ### Process
-            1. Synced English source docs from geolonia/geonicdb → docs/en/
-            2. Translated English docs to Japanese via yuuhitsu → docs/ja/
-            3. Build verification passed
+          body-path: /tmp/pr-body.md
           branch: docs/auto-sync-translate-${{ inputs.base_branch || 'main' }}
           base: ${{ inputs.base_branch || 'main' }}
           labels: documentation,automated
+
+      - name: Fail the run if the translation is incomplete
+        # After the pull request, so that the finished files are saved first.
+        if: steps.translate.outputs.incomplete == 'true'
+        run: |
+          echo "::error::Some files failed or were skipped (see the job summary and the pull request body). Run the workflow again to retry them."
+          exit 1

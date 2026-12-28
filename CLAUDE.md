@@ -63,8 +63,11 @@ PR / mainへのpushで実行:
 1. `geolonia/geonicdb` の `docs/` を同期
 2. 変更された英語原文を日本語に翻訳（yuuhitsu）
    - 翻訳の前に、同期した英語原文の SHA-256 を `.translation-sources.json` と照合し、原文が前回から変わっていないファイルは前回の翻訳（同期 PR のブランチ、なければベースブランチ）を再利用する。翻訳 API に送るのは原文が変わったファイルだけ
+   - 翻訳は `scripts/translate-changed.ts` が小さいファイルから順に実行する。開始から 40 分を過ぎると新しいファイルを始めず（スキップ）、1 ファイルが 30 分を超えると止めて失敗とする
+   - 翻訳できたファイルだけ `.translation-sources.json` に記録する。失敗・スキップしたファイルは記録せず、英語原文もベースブランチの状態に戻すので、次の実行で再び翻訳の対象になる
 3. ドキュメント品質修正
-4. PR 作成
+4. PR 作成（失敗・スキップしたファイルは PR 本文に載る）
+5. 失敗・スキップがあれば、PR を作ったあとで実行を失敗にする（もう一度実行すると残りを翻訳する）
 
 翻訳後に glossary compliance check が走る（warn-only）。
 
@@ -77,3 +80,4 @@ PR / mainへのpushで実行:
 | `.github/workflows/test.yml` | CI テスト + glossary check |
 | `.github/workflows/sync-and-translate.yml` | 自動同期・翻訳パイプライン |
 | `scripts/fix-doc-quality.ts` | ドキュメント品質修正スクリプト |
+| `scripts/translate-changed.ts` | 同期ワークフローの翻訳手順（時間予算・失敗時の巻き戻し・マニフェスト更新） |
